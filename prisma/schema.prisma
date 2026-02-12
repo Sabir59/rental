@@ -1,0 +1,247 @@
+generator client {
+  provider     = "prisma-client-js"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                String     @id @default(cuid())
+  email             String     @unique
+  emailLower        String?    @unique
+  password          String
+  name              String?
+  phone             String?
+  avatar            String?
+  role              Role       @default(GUEST)
+  status            UserStatus @default(ACTIVE)
+  isEmailVerified   Boolean    @default(false)
+  lastLoginAt       DateTime?
+  lastLoginIp       String?
+  passwordUpdatedAt DateTime   @default(now())
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  deletedAt         DateTime?
+
+  refreshTokens RefreshToken[] @relation("UserRefreshTokens")
+  properties    Property[]     @relation("UserProperties")
+  bookings      Booking[]      @relation("UserBookings")
+  reviews       Review[]       @relation("UserReviews")
+  notifications Notification[] @relation("UserNotifications")
+
+  @@index([role])
+  @@index([status])
+  @@index([isEmailVerified])
+  @@index([createdAt])
+  @@index([updatedAt])
+  @@index([deletedAt])
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum Role {
+  GUEST
+  HOST
+  ADMIN
+}
+
+model RefreshToken {
+  id                 String   @id @default(cuid())
+  token              String   @unique
+  previousTokenHash  String?
+  rotatedAt          DateTime?
+  expiresAt          DateTime?
+  revokedAt          DateTime?
+  createdByIp        String?
+  createdByUserAgent String?
+  updatedByIp        String?
+  updatedByUserAgent String?
+  userId             String
+  user               User     @relation("UserRefreshTokens", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([userId])
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@index([createdAt])
+  @@index([updatedAt])
+}
+
+model Property {
+  id          String       @id @default(cuid())
+  title       String
+  description String?
+  type        PropertyType
+  price       Float
+  location    String
+  lat         Float
+  lng         Float
+  amenities   String[]     @default([])
+  images      String[]     @default([])
+  isAvailable Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  hostId   String
+  host     User      @relation("UserProperties", fields: [hostId], references: [id])
+  bookings Booking[] @relation("PropertyBookings")
+  reviews  Review[]  @relation("PropertyReviews")
+
+  bedrooms           Int?
+  beds               Int?
+  bathrooms          Int?
+  maxGuests          Int?
+  houseRules         String[]
+  cancellationPolicy String?
+
+  @@index([hostId])
+  @@index([isAvailable])
+  @@index([location])
+  @@index([createdAt])
+  @@index([updatedAt])
+}
+
+enum PropertyType {
+  APARTMENT
+  HOUSE
+  VILLA
+  CONDO
+  ROOM
+}
+
+model Booking {
+  id         String        @id @default(cuid())
+  propertyId String
+  property   Property      @relation("PropertyBookings", fields: [propertyId], references: [id])
+  guestId    String
+  guest      User          @relation("UserBookings", fields: [guestId], references: [id])
+  checkIn    DateTime
+  checkOut   DateTime
+  totalPrice Float
+  status     BookingStatus @default(PENDING)
+
+  // Update this relation to match Payment model
+  payments Payment[] // Changed from singular to plural for one-to-many
+
+  // Add these new fields
+  guestsCount        Int     @default(1)
+  specialRequests    String?
+  cancellationReason String?
+  refundAmount       Float?
+
+  // Metadata
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  cancelledAt DateTime?
+  confirmedAt DateTime?
+
+  // Add indexes
+  @@index([propertyId, checkIn, checkOut, status])
+  @@index([guestId, status])
+  @@index([createdAt])
+  @@index([status])
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  rating     Int
+  comment    String?
+  propertyId String
+  property   Property @relation("PropertyReviews", fields: [propertyId], references: [id])
+  guestId    String
+  guest      User     @relation("UserReviews", fields: [guestId], references: [id])
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([propertyId])
+  @@index([guestId])
+  @@index([createdAt])
+  @@index([updatedAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  title     String
+  message   String
+  type      NotificationType
+  isRead    Boolean          @default(false)
+  userId    String
+  user      User             @relation("UserNotifications", fields: [userId], references: [id])
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([userId])
+  @@index([userId, isRead])
+  @@index([type])
+  @@index([createdAt])
+  @@index([updatedAt])
+}
+
+enum NotificationType {
+  BOOKING_CREATED
+  BOOKING_CONFIRMED
+  BOOKING_CANCELLED
+  PAYMENT_RECEIVED
+  REVIEW_ADDED
+  SYSTEM
+}
+
+model Payment {
+  id              String   @id @default(cuid())
+  amount          Float
+  currency        String   @default("USD")
+  status          String   @default("pending")
+  paymentMethod   String   @default("card")
+  paymentIntentId String?  @unique
+  customerId      String?
+  bookingId       String?
+  refundAmount    Float?
+  refundReason    String?
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  booking      Booking?      @relation(fields: [bookingId], references: [id])
+  transactions Transaction[]
+
+  @@index([paymentIntentId])
+  @@index([bookingId])
+  @@index([customerId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Transaction {
+  id          String   @id @default(cuid())
+  amount      Float
+  currency    String   @default("USD")
+  type        String // payment, refund, payout, fee
+  status      String   @default("pending")
+  description String?
+  referenceId String? // Stripe payment intent ID or refund ID
+  metadata    Json?
+  paymentId   String?
+  payment     Payment? @relation(fields: [paymentId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([referenceId])
+  @@index([paymentId])
+  @@index([type])
+  @@index([status])
+  @@index([createdAt])
+}
